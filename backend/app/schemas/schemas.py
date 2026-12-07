@@ -88,8 +88,8 @@ class ApproveReviewRequest(BaseModel):
 
 class LogbookEntrySchema(BaseModel):
     id: int
-    equipment_id: int
-    operator_id: int
+    equipment_id: Optional[int] = None
+    operator_id: Optional[int] = None
     shift: str
     status: str
     recorded_at: datetime

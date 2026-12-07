@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>eLogBook - Printable Machine QR Tags</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 32px; background: #f4f6f8; color: #0f172a; }
+    header { max-width: 1000px; margin: 0 auto 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; }
+    h1 { margin: 0; font-size: 24px; }
+    p { margin: 4px 0 0; color: #475569; font-size: 14px; }
+    .btn { background: #0f9d9a; color: white; border: none; padding: 10px 18px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 14px; }
+    .btn:hover { background: #0d8582; }
+    .grid { max-width: 1000px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px; }
+    .card { background: white; border: 1px solid #cbd5e1; border-radius: 12px; padding: 20px; text-align: center; box-shadow: 0 2px 6px rgba(0,0,0,0.04); cursor: pointer; transition: transform 0.15s, border-color 0.15s; }
+    .card:hover { transform: translateY(-2px); border-color: #0f9d9a; }
+    .tag-id { font-family: monospace; font-size: 18px; font-weight: 700; color: #0f9d9a; margin-bottom: 4px; }
+    .name { font-weight: 600; font-size: 15px; margin-bottom: 4px; }
+    .section { font-size: 12px; color: #64748b; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 0.05em; }
+    .qr-box { display: inline-flex; padding: 14px; background: white; border: 2px solid #e2e8f0; border-radius: 10px; }
+    .hint { margin-top: 10px; font-size: 11px; color: #64748b; }
+    /* Fullscreen zoom modal for easy scanning */
+    #zoom-modal { display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.85); z-index: 100; align-items: center; justify-content: center; flex-direction: column; color: white; padding: 24px; }
+    #zoom-modal.open { display: flex; }
+    #zoom-card { background: white; color: #0f172a; padding: 32px; border-radius: 16px; text-align: center; }
+    @media print {
+      body { background: white; padding: 0; }
+      header button, .hint { display: none; }
+      .card { break-inside: avoid; box-shadow: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>eLogBook Physical Machine QR Tags</h1>
+      <p>Point your webcam at any QR code below using <strong>Live Camera Scanner</strong> (Chrome / Edge) to auto-fill readings.</p>
+    </div>
+    <button class="btn" onclick="window.print()">Print QR Tags</button>
+  </header>
+
+  <div id="grid" class="grid"></div>
+
+  <div id="zoom-modal" onclick="this.classList.remove('open')">
+    <div id="zoom-card" onclick="event.stopPropagation()">
+      <div id="zoom-id" class="tag-id" style="font-size: 24px;"></div>
+      <div id="zoom-name" class="name" style="margin-bottom: 16px;"></div>
+      <div id="zoom-qr" class="qr-box"></div>
+      <p style="margin-top: 14px; font-size: 12px; color: #64748b;">Click anywhere outside to close</p>
+    </div>
+  </div>
+
+  <script>
+    const fallbackEquipment = [
+      { equipment_id: 'PMP-001', name: 'Cooling Water Pump', section: 'Utilities' },
+      { equipment_id: 'BLR-002', name: 'Steam Boiler', section: 'Power Gen' },
+      { equipment_id: 'GEN-003', name: 'Backup Generator', section: 'Power Gen' },
+      { equipment_id: 'CMP-004', name: 'Air Compressor', section: 'Utilities' },
+      { equipment_id: 'TUR-101', name: 'Primary Gas Turbine', section: 'Utilities' }
+    ];
+
+    async function loadTags() {
+      let list = fallbackEquipment;
+      try {
+        const res = await fetch('http://127.0.0.1:8000/api/equipment');
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data) && data.length > 0) list = data;
+        }
+      } catch (e) {
+        console.warn('Using fallback equipment list');
+      }
+
+      const grid = document.getElementById('grid');
+      grid.innerHTML = '';
+
+      list.forEach((eq) => {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.innerHTML = `
+          <div class="tag-id">${eq.equipment_id}</div>
+          <div class="name">${eq.name}</div>
+          <div class="section">${eq.section || 'Plant Floor'}</div>
+          <div class="qr-box" id="qr-${eq.equipment_id}"></div>
+          <div class="hint">Click to enlarge for camera scan</div>
+        `;
+        card.onclick = () => openZoom(eq);
+        grid.appendChild(card);
+
+        new QRCode(document.getElementById(`qr-${eq.equipment_id}`), {
+          text: eq.equipment_id,
+          width: 160,
+          height: 160,
+          colorDark: '#0f172a',
+          colorLight: '#ffffff',
+          correctLevel: QRCode.CorrectLevel.H
+        });
+      });
+    }
+
+    function openZoom(eq) {
+      document.getElementById('zoom-id').textContent = eq.equipment_id;
+      document.getElementById('zoom-name').textContent = eq.name;
+      const zoomQr = document.getElementById('zoom-qr');
+      zoomQr.innerHTML = '';
+      new QRCode(zoomQr, {
+        text: eq.equipment_id,
+        width: 280,
+        height: 280,
+        colorDark: '#0f172a',
+        colorLight: '#ffffff',
+        correctLevel: QRCode.CorrectLevel.H
+      });
+      document.getElementById('zoom-modal').classList.add('open');
+    }
+
+    loadTags();
+  </script>
+</body>
+</html>

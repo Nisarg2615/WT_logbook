@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import jsQR from 'jsqr';
 import { 
   QrCode, 
   Camera, 
@@ -39,8 +40,10 @@ export default function QrScannerModal({
   const [equipmentFleet, setEquipmentFleet] = useState<any[]>([]);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const scanIntervalRef = useRef<number | null>(null);
+  const isProcessingRef = useRef(false);
 
   useEffect(() => {
     if (!isOpen) {
@@ -76,31 +79,42 @@ export default function QrScannerModal({
         throw new Error('Camera access is not supported by your browser.');
       }
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } }
+        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
       });
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
-        videoRef.current.play();
+        await videoRef.current.play();
       }
 
-      // If browser supports BarcodeDetector API, scan frames continuously
-      if ('BarcodeDetector' in window) {
-        const barcodeDetector = new (window as any).BarcodeDetector({ formats: ['qr_code'] });
-        scanIntervalRef.current = window.setInterval(async () => {
-          if (videoRef.current && videoRef.current.readyState === videoRef.current.HAVE_ENOUGH_DATA) {
-            try {
-              const barcodes = await barcodeDetector.detect(videoRef.current);
-              if (barcodes.length > 0) {
-                const detectedVal = barcodes[0].rawValue;
-                handleCodeScanned(detectedVal);
-              }
-            } catch (err) {
-              // ignore frame read error
-            }
-          }
-        }, 500);
+      isProcessingRef.current = false;
+      if (!canvasRef.current) {
+        canvasRef.current = document.createElement('canvas');
       }
+
+      // Scan video frames continuously using jsQR (works across all browsers)
+      scanIntervalRef.current = window.setInterval(() => {
+        const video = videoRef.current;
+        const canvas = canvasRef.current;
+        if (!video || !canvas || isProcessingRef.current) return;
+        if (video.readyState !== video.HAVE_ENOUGH_DATA || video.videoWidth === 0) return;
+
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        if (!ctx) return;
+
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(imageData.data, imageData.width, imageData.height, {
+          inversionAttempts: 'attemptBoth',
+        });
+
+        if (code && code.data) {
+          isProcessingRef.current = true;
+          handleCodeScanned(code.data);
+        }
+      }, 200);
     } catch (err: any) {
       console.warn('Camera initiation notice:', err.message);
       setCameraError(err.message || 'Unable to access video camera. You can select or enter a Machine Tag directly below.');
@@ -135,6 +149,7 @@ export default function QrScannerModal({
       onScanSuccess(res.data);
       onClose();
     } catch (err: any) {
+      isProcessingRef.current = false;
       setError(err.response?.data?.detail || `Machine tag "${code}" not recognized in plant fleet.`);
     } finally {
       setLoading(false);
